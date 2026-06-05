@@ -1,0 +1,30 @@
+# 环境变量
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# 虚拟环境
+venv/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# 数据存储
+storage/
+*.db
+*.sqlite
+
+# 系统文件
+.DS_Store
+Thumbs.db

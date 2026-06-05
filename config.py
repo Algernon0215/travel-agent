@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from dotenv import load_dotenv
 from langchain_community.chat_models.tongyi import ChatTongyi
 
-load_dotenv()
+load_dotenv(override=True)
 
 # ========== 修复 langchain_community ChatTongyi 流式 tool_calls 的 KeyError ==========
 # 上游 bug: subtract_client_response 访问 prev_function["name"] / ["arguments"]
@@ -54,11 +54,17 @@ class Config:
 
     # LLM
     model_name: str = "qwen3-max"
+    fast_model_name: str = "qwen-turbo"  # 快速模式用更快的模型
     temperature: float = 0.7
 
     # MCP 连接（阿里百炼高德地图）
     mcp_transport: str = "http"
     mcp_url: str = "https://dashscope.aliyuncs.com/api/v1/mcps/amap-maps/mcp"
+
+    # 记忆（LangGraph Checkpointer）
+    # "memory" → MemorySaver（内存，进程重启丢失，适合开发）
+    # "sqlite" → SqliteSaver（本地持久化，重启不丢失）
+    checkpointer_type: str = "memory"
 
     # 工具领域映射
     tool_domains: dict = field(default_factory=lambda: {
@@ -84,6 +90,36 @@ class Config:
             temperature=self.temperature,
             streaming=True,          # ← 启用水龙头，流式输出最远走到这里
         )
+
+    def create_fast_llm(self) -> ChatTongyi:
+        """快速模式专用 LLM——使用更快更便宜的模型"""
+        return ChatTongyi(
+            model=self.fast_model_name,
+            api_key=self.api_key,
+            temperature=self.temperature,
+            streaming=True,
+        )
+
+    # 创建 Checkpointer（用于 Agent 记忆）
+    def create_checkpointer(self):
+        """创建 LangGraph checkpointer，类型由 checkpointer_type 控制。
+
+        - "memory": MemorySaver，纯内存，进程重启丢失
+        - "sqlite": SqliteSaver，本地 SQLite 持久化
+        """
+        if self.checkpointer_type == "sqlite":
+            try:
+                from langgraph.checkpoint.sqlite import SqliteSaver
+                return SqliteSaver.from_conn_string("travel_agent_memory.db")
+            except ImportError:
+                import warnings
+                warnings.warn(
+                    "langgraph-checkpoint-sqlite 未安装，已回退为 MemorySaver。"
+                    "安装命令: pip install langgraph-checkpoint-sqlite"
+                )
+        # 默认 → MemorySaver（零依赖）
+        from langgraph.checkpoint.memory import MemorySaver
+        return MemorySaver()
 
 
 CONFIG = Config()

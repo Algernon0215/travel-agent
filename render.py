@@ -62,8 +62,8 @@ def format_plan_cli(json_text: str) -> str | None:
             )
 
     # 每日行程
-    for day in data.get("days", []):
-        idx = day.get("day_index", 0) + 1
+    for i, day in enumerate(data.get("days", [])):
+        idx = i + 1
         d = day.get("date", "")[-5:]
         desc = day.get("description", "")
         lines.append("")
@@ -71,11 +71,11 @@ def format_plan_cli(json_text: str) -> str | None:
         lines.append(f"📅 Day {idx}  {d}  {desc}")
         lines.append("━" * 60)
 
-        hotel = day.get("hotel", {})
+        hotel = day.get("hotel") or {}
         if hotel.get("name"):
             lines.append(
                 f"  🏨 {hotel['name']}  ★{hotel.get('rating', '')}  "
-                f"¥{hotel.get('estimated_cost', 0)}/晚  |  {hotel.get('address', '')}"
+                f"{hotel.get('estimated_cost', 0)}元/晚  |  {hotel.get('address', '')}"
             )
         lines.append(f"  🚌 {day.get('transportation', '')}")
 
@@ -84,7 +84,7 @@ def format_plan_cli(json_text: str) -> str | None:
             lines.append(f"  🏛️  景点 ({len(attractions)}个):")
             for a in attractions:
                 ticket = a.get("ticket_price", 0)
-                ts = "免费" if ticket == 0 else f"¥{ticket}"
+                ts = "免费" if ticket == 0 else f"{ticket}元"
                 lines.append(f"     · {a.get('name', '?')}")
                 lines.append(
                     f"       {a.get('address', '')}  |  {a.get('category', '')}  |  "
@@ -97,7 +97,7 @@ def format_plan_cli(json_text: str) -> str | None:
             for m in meals:
                 mt = {"breakfast": "早", "lunch": "午", "dinner": "晚"}
                 label = mt.get(m.get("type", ""), "餐")
-                lines.append(f"     {label} {m.get('name', '?')}  ¥{m.get('estimated_cost', 0)}")
+                lines.append(f"     {label} {m.get('name', '?')}  {m.get('estimated_cost', 0)}元")
 
     # 预算
     budget = data.get("budget", {})
@@ -106,12 +106,12 @@ def format_plan_cli(json_text: str) -> str | None:
         lines.append("━" * 60)
         lines.append("💰 预算汇总")
         lines.append(
-            f"   景点: ¥{budget.get('total_attractions', 0):>6}  |  "
-            f"酒店: ¥{budget.get('total_hotels', 0):>6}  |  "
-            f"餐饮: ¥{budget.get('total_meals', 0):>6}  |  "
-            f"交通: ¥{budget.get('total_transportation', 0):>6}"
+            f"   景点: {budget.get('total_attractions', 0):>6}元  |  "
+            f"酒店: {budget.get('total_hotels', 0):>6}元  |  "
+            f"餐饮: {budget.get('total_meals', 0):>6}元  |  "
+            f"交通: {budget.get('total_transportation', 0):>6}元"
         )
-        lines.append(f"   📊 总计: ¥{budget.get('total', 0):,}")
+        lines.append(f"   📊 总计: {budget.get('total', 0):,}元")
 
     # 建议
     suggestions = data.get("overall_suggestions", "")
@@ -125,3 +125,117 @@ def format_plan_cli(json_text: str) -> str | None:
 
     lines.append("")
     return "\n".join(lines)
+
+
+def format_plan_chat_markdown(plan: dict) -> str:
+    """对话区 AI 回复：参考豆包式结构化 Markdown（纯文本，无图片）。"""
+    if not plan:
+        return ""
+
+    city = plan.get("city", "目的地")
+    sd = (plan.get("start_date") or "")[:10]
+    ed = (plan.get("end_date") or "")[:10]
+    days_n = len(plan.get("days", []))
+    budget = plan.get("budget", {}) or {}
+    total = budget.get("total", 0)
+
+    parts = [
+        f"为您整理了一份 **{city} {days_n}日游** 行程（{sd} ~ {ed}），"
+        f"预估总预算约 **{total:,}元**。可按偏好继续追问调整。\n",
+        "---\n",
+    ]
+
+    weather = plan.get("weather_info", [])
+    if weather:
+        parts.append("**🌤️ 天气参考**\n")
+        for w in weather:
+            d = (w.get("date") or "")[-5:]
+            parts.append(
+                f"- {d}：{w.get('day_weather', '?')} / {w.get('night_weather', '?')}，"
+                f"{w.get('day_temp', '?')}°C ~ {w.get('night_temp', '?')}°C\n"
+            )
+        parts.append("\n")
+
+    meal_labels = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}
+    for i, day in enumerate(plan.get("days", [])):
+        idx = i + 1
+        d = (day.get("date") or "")[-5:]
+        desc = day.get("description", "") or "行程安排"
+        parts.append(f"### 🗓️ Day {idx}：{desc}（{d}）\n")
+
+        hotel = day.get("hotel") or {}
+        if hotel.get("name"):
+            parts.append(
+                f"**🏨 住宿：** {hotel['name']} · ★{hotel.get('rating', '-')} · "
+                f"{hotel.get('estimated_cost', 0)}元/晚\n"
+            )
+            if hotel.get("address"):
+                parts.append(f"> {hotel['address']}\n\n")
+
+        attractions = day.get("attractions", [])
+        if attractions:
+            mid = (len(attractions) + 1) // 2
+            morning = attractions[:mid]
+            afternoon = attractions[mid:]
+            if morning:
+                names = " → ".join(a.get("name", "?") for a in morning)
+                parts.append(f"**上午：** {names}\n")
+                for a in morning:
+                    ticket = a.get("ticket_price", 0)
+                    ts = "免费" if ticket == 0 else f"门票约{ticket}元"
+                    parts.append(
+                        f"- **{a.get('name', '?')}** · {a.get('category', '')} · "
+                        f"游玩约{a.get('visit_duration', 0)}分钟 · {ts}\n"
+                    )
+                    if a.get("address"):
+                        parts.append(f"  - 📍 {a['address']}\n")
+                parts.append("\n")
+            if afternoon:
+                names = " → ".join(a.get("name", "?") for a in afternoon)
+                parts.append(f"**下午：** {names}\n")
+                for a in afternoon:
+                    ticket = a.get("ticket_price", 0)
+                    ts = "免费" if ticket == 0 else f"门票约{ticket}元"
+                    parts.append(
+                        f"- **{a.get('name', '?')}** · {a.get('category', '')} · "
+                        f"游玩约{a.get('visit_duration', 0)}分钟 · {ts}\n"
+                    )
+                    if a.get("address"):
+                        parts.append(f"  - 📍 {a['address']}\n")
+                parts.append("\n")
+
+        meals = day.get("meals", [])
+        if meals:
+            parts.append("**🍽️ 餐饮推荐**\n")
+            for m in meals:
+                label = meal_labels.get(m.get("type", ""), "餐食")
+                parts.append(
+                    f"- {label}：**{m.get('name', '?')}** · 约{m.get('estimated_cost', 0)}元\n"
+                )
+            parts.append("\n")
+
+        if day.get("transportation"):
+            parts.append(f"**🚌 交通：** {day['transportation']}\n\n")
+
+    if budget:
+        parts.append("---\n**💰 预算汇总**\n")
+        total = budget.get('total', 0) or 0
+        attrs = budget.get('total_attractions', 0) or 0
+        hotels = budget.get('total_hotels', 0) or 0
+        meals = budget.get('total_meals', 0) or 0
+        trans = budget.get('total_transportation', 0) or 0
+        parts.append(
+            f"| 景点 | 酒店 | 餐饮 | 交通 | 合计 |\n"
+            f"|------|------|------|------|------|\n"
+            f"| {attrs:,}元 | {hotels:,}元 | {meals:,}元 | {trans:,}元 | **{total:,}元** |\n\n"
+        )
+
+    suggestions = plan.get("overall_suggestions", "")
+    if suggestions:
+        parts.append("**💡 小贴士**\n")
+        for tip in suggestions.replace("；", ";").split(";"):
+            tip = tip.strip()
+            if tip:
+                parts.append(f"- {tip}\n")
+
+    return "".join(parts)

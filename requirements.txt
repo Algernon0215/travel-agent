@@ -1,0 +1,12 @@
+streamlit>=1.40
+langchain>=0.3
+langchain-community>=0.3
+langchain-core>=0.3
+langgraph>=0.2
+langchain-mcp-adapters>=0.1
+chromadb>=1.5
+dashscope>=1.20
+python-dotenv>=1.0
+openai>=1.0
+structlog>=24.0
+tenacity>=9.0
